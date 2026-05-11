@@ -2,13 +2,23 @@ import axios from 'axios'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:8000'
 
+export interface FieldChoiceOption {
+  id: string
+  name: string
+}
+
 export interface ChatMessage {
+  id?: string
   role: 'user' | 'assistant'
   content: string
   /** Assistant only: show field survey line + button inside the bubble */
   fieldSurveyCta?: boolean
   fieldSurveyCtaText?: string
   imageQualityIssue?: string
+  /** After model reply: ask which field when user has multiple severity records */
+  fieldChoicePrompt?: boolean
+  fieldChoiceOptions?: FieldChoiceOption[]
+  fieldChoicePromptText?: string
 }
 
 export type AreaUnit = 'm2' | 'kanal' | 'marla' | 'acre' | 'ha'
@@ -33,6 +43,7 @@ export interface FieldSample {
 }
 
 export interface FieldSamplingReport {
+  field_id: string
   total_field_area: number
   area_unit: AreaUnit
   quadrat_radius_m?: number
@@ -47,7 +58,7 @@ export interface FieldMetricsState {
   last_avg_severity_pct?: number
   last_estimated_infected_area_ha?: number
   last_field_area_ha?: number
-  field_severity_tier?: 'healthy' | 'mild' | 'moderate' | 'severe'
+  field_severity_tier?: 'low' | 'moderate' | 'high' | 'critical'
   last_detected_disease?: 'blast' | 'blight' | 'brownspot'
 }
 
@@ -75,6 +86,8 @@ export interface ChatRequest {
   conversation_history?: ChatMessage[]
   max_new_tokens?: number
   field_metrics_state?: FieldMetricsState
+  chat_session_id?: string
+  selected_field_id?: string
   session_id?: string
   signal?: AbortSignal
 }
@@ -90,6 +103,81 @@ export interface ChatResponse {
   sampling_guidance_appended?: boolean
   field_survey_cta?: boolean
   field_survey_cta_text?: string | null
+  chat_session_id?: string
+  selected_field_id?: string
+  field_choice_prompt?: boolean
+  field_choice_options?: FieldChoiceOption[]
+  field_choice_prompt_text?: string | null
+}
+
+export interface User {
+  id: string
+  email: string
+  full_name?: string | null
+  created_at: string
+}
+
+export interface AuthResponse {
+  user: User
+}
+
+export interface LoginRequest {
+  email: string
+  password: string
+}
+
+export interface SignupRequest extends LoginRequest {
+  full_name?: string
+}
+
+export interface Field {
+  id: string
+  name: string
+  location_label?: string | null
+  area_value?: number | null
+  area_unit?: AreaUnit | null
+  created_at: string
+  updated_at: string
+}
+
+export interface FieldAssessment {
+  id: string
+  field_id: string
+  detected_disease?: string | null
+  average_incidence_pct: number
+  average_severity_pct?: number | null
+  estimated_infected_area: number
+  estimated_infected_area_unit: AreaUnit
+  total_field_area: number
+  field_severity_tier?: string | null
+  narrative: string
+  created_at: string
+}
+
+export interface ChatSessionItem {
+  id: string
+  title: string
+  selected_field_id?: string | null
+  image_base64?: string | null
+  started_at: string
+  updated_at: string
+}
+
+export interface ChatSessionDetail {
+  session: ChatSessionItem
+  messages: ChatSessionMessage[]
+}
+
+export interface ChatSessionMessage {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  disease_detected?: string | null
+  context_status?: string | null
+  image_rejected: boolean
+  image_quality_issue?: string | null
+  field_survey_cta_shown: boolean
+  created_at: string
 }
 
 export interface HealthResponse {
@@ -102,6 +190,7 @@ export interface HealthResponse {
 const api = axios.create({
   baseURL: API_BASE_URL,
   timeout: 300000, // 5 minutes for CPU inference
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -130,7 +219,7 @@ export const checkHealth = async (): Promise<HealthResponse> => {
 export const sendChatMessage = async (
   request: ChatRequest
 ): Promise<ChatResponse> => {
-  const { signal, session_id, ...rest } = request
+  const { signal, ...rest } = request
   const payload: ChatRequest = {
     ...rest,
     conversation_history: rest.conversation_history?.map(({ role, content }) => ({
@@ -143,7 +232,6 @@ export const sendChatMessage = async (
     try {
       const response = await api.post<ChatResponse>('/api/chat', payload, {
         signal,
-        headers: session_id ? { 'X-Chat-Session-Id': session_id } : undefined,
       })
       return response.data
     } catch (error) {
@@ -164,6 +252,55 @@ export const calculateFieldMetrics = async (
     '/api/field-metrics/calculate',
     report
   )
+  return response.data
+}
+
+export const signup = async (payload: SignupRequest): Promise<AuthResponse> => {
+  const response = await api.post<AuthResponse>('/api/auth/signup', payload)
+  return response.data
+}
+
+export const login = async (payload: LoginRequest): Promise<AuthResponse> => {
+  const response = await api.post<AuthResponse>('/api/auth/login', payload)
+  return response.data
+}
+
+export const logout = async (): Promise<void> => {
+  await api.post('/api/auth/logout')
+}
+
+export const getMe = async (): Promise<AuthResponse> => {
+  const response = await api.get<AuthResponse>('/api/auth/me')
+  return response.data
+}
+
+export const getFields = async (): Promise<Field[]> => {
+  const response = await api.get<Field[]>('/api/fields')
+  return response.data
+}
+
+export const createField = async (payload: {
+  name: string
+  location_label?: string
+  area_value?: number
+  area_unit?: AreaUnit
+}): Promise<Field> => {
+  const response = await api.post<Field>('/api/fields', payload)
+  return response.data
+}
+
+export const getFieldAssessments = async (fieldId: string): Promise<FieldAssessment[]> => {
+  const response = await api.get<FieldAssessment[]>(`/api/fields/${fieldId}/assessments`)
+  return response.data
+}
+
+export const getChatSessions = async (): Promise<ChatSessionItem[]> => {
+  const response = await api.get<ChatSessionItem[]>('/api/chat-sessions')
+  return response.data
+}
+
+export const getChatSession = async (chatSessionId: string): Promise<ChatSessionDetail> => {
+  const response = await api.get<ChatSessionDetail>(`/api/chat-sessions/${chatSessionId}`)
   return response.data
 }
 

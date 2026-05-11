@@ -305,7 +305,10 @@ export default function FloatingLines({
   const bottomLineDistance = enabledWaves.includes('bottom') ? getLineDistance('bottom') * 0.01 : 0.01
 
   useEffect(() => {
-    if (!containerRef.current) return
+    const containerEl = containerRef.current
+    if (!containerEl) return
+
+    let disposed = false
 
     const scene = new Scene()
 
@@ -317,7 +320,7 @@ export default function FloatingLines({
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2))
     renderer.domElement.style.width = '100%'
     renderer.domElement.style.height = '100%'
-    containerRef.current.appendChild(renderer.domElement)
+    containerEl.appendChild(renderer.domElement)
 
     const uniforms = {
       iTime: { value: 0 },
@@ -393,9 +396,9 @@ export default function FloatingLines({
     const clock = new Clock()
 
     const setSize = () => {
-      const el = containerRef.current!
-      const width = el.clientWidth || 1
-      const height = el.clientHeight || 1
+      if (disposed) return
+      const width = containerEl.clientWidth || 1
+      const height = containerEl.clientHeight || 1
 
       renderer.setSize(width, height, false)
 
@@ -408,8 +411,8 @@ export default function FloatingLines({
 
     const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(setSize) : null
 
-    if (ro && containerRef.current) {
-      ro.observe(containerRef.current)
+    if (ro) {
+      ro.observe(containerEl)
     }
 
     const handlePointerMove = (event: PointerEvent) => {
@@ -462,10 +465,9 @@ export default function FloatingLines({
     renderLoop()
 
     return () => {
+      disposed = true
       cancelAnimationFrame(raf)
-      if (ro && containerRef.current) {
-        ro.disconnect()
-      }
+      ro?.disconnect()
 
       if (interactive) {
         renderer.domElement.removeEventListener('pointermove', handlePointerMove)

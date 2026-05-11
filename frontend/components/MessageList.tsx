@@ -6,6 +6,7 @@ import { ChatMessage } from '@/lib/api'
 interface MessageListProps {
   messages: ChatMessage[]
   onOpenFieldSurvey?: () => void
+  onSelectChatField?: (fieldId: string) => void
   suggestedPrompts?: string[]
   onSuggestionClick?: (suggestion: string) => void
 }
@@ -13,6 +14,7 @@ interface MessageListProps {
 export default function MessageList({
   messages,
   onOpenFieldSurvey,
+  onSelectChatField,
   suggestedPrompts = [],
   onSuggestionClick,
 }: MessageListProps) {
@@ -80,6 +82,39 @@ export default function MessageList({
                     </button>
                   </div>
                 )}
+                {message.role === 'assistant' &&
+                  message.fieldChoicePrompt &&
+                  message.fieldChoiceOptions &&
+                  message.fieldChoiceOptions.length > 0 &&
+                  onSelectChatField && (
+                    <div className="mt-3 pt-3 border-t border-[#252525]/10">
+                      <p className="text-sm font-medium text-[#252525]/90 mb-2 leading-snug">
+                        {message.fieldChoicePromptText ??
+                          'Please select which field your image or question refers to so guidance can use the right severity record.'}
+                      </p>
+                      <label className="sr-only" htmlFor={`field-choice-${index}`}>
+                        Field for this chat
+                      </label>
+                      <select
+                        id={`field-choice-${index}`}
+                        className="w-full max-w-md rounded-xl border border-[#252525]/15 bg-white/80 px-3 py-2.5 text-sm text-[#252525]"
+                        defaultValue=""
+                        onChange={(e) => {
+                          const v = e.target.value
+                          if (v) onSelectChatField(v)
+                        }}
+                      >
+                        <option value="" disabled>
+                          Select a field
+                        </option>
+                        {message.fieldChoiceOptions.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.name}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
                 {message.role === 'assistant' &&
                   index === lastAssistantIndex &&
                   suggestedPrompts.length > 0 &&

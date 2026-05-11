@@ -8,6 +8,8 @@ interface TeamMember {
   name: string
   image: string
   linkedin: string
+  /** Optional zoom only for this member (1 = default). Clipped by the circular frame. */
+  imageScale?: number
 }
 
 interface TeamCarouselProps {
@@ -34,7 +36,16 @@ export default function TeamCarousel({
                 src={member.image}
                 alt={member.name}
                 fill
-                className="object-cover"
+                sizes="(max-width: 768px) 128px, 160px"
+                className="object-cover object-[center_10%]"
+                style={
+                  member.imageScale != null && member.imageScale !== 1
+                    ? {
+                        transform: `scale(${member.imageScale})`,
+                        transformOrigin: 'center 14%',
+                      }
+                    : undefined
+                }
               />
             </div>
             <div className="text-center">

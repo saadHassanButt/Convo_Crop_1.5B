@@ -1,0 +1,149 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+// Get a free hosted Postgres database in seconds: `npx create-db`
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AreaUnit {
+  m2
+  kanal
+  marla
+  acre
+  ha
+}
+
+enum DiseaseLabel {
+  blast
+  blight
+  brownspot
+  unknown
+}
+
+enum SeverityTier {
+  low
+  moderate
+  high
+  critical
+}
+
+enum MessageRole {
+  user
+  assistant
+}
+
+model User {
+  id           String        @id @default(cuid())
+  email        String        @unique
+  passwordHash String
+  fullName     String?
+  isActive     Boolean       @default(true)
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+  sessions     Session[]
+  fields       Field[]
+  chatSessions ChatSession[]
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Field {
+  id            String            @id @default(cuid())
+  userId        String
+  name          String
+  locationLabel String?
+  areaValue     Float?
+  areaUnit      AreaUnit?
+  isArchived    Boolean           @default(false)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  assessments   FieldAssessment[]
+  chatSessions  ChatSession[]
+
+  @@index([userId, isArchived])
+}
+
+model FieldAssessment {
+  id                         String       @id @default(cuid())
+  fieldId                    String
+  detectedDisease            DiseaseLabel?
+  averageIncidencePct        Float
+  averageSeverityPct         Float?
+  estimatedInfectedArea      Float
+  estimatedInfectedAreaUnit  AreaUnit
+  totalFieldArea             Float
+  fieldSeverityTier          SeverityTier?
+  narrative                  String
+  rawMetricsJson             Json?
+  rawMetricsStateJson        Json?
+  quadratRadiusM             Float?
+  createdAt                  DateTime     @default(now())
+  field                      Field        @relation(fields: [fieldId], references: [id], onDelete: Cascade)
+  samples                    FieldSample[]
+
+  @@index([fieldId, createdAt(sort: Desc)])
+}
+
+model FieldSample {
+  id             String          @id @default(cuid())
+  assessmentId   String
+  quadrantId     Int?
+  sampleIndex    Int
+  totalPlants    Int
+  infectedPlants Int
+  ratingCounts   Json?
+  assessment     FieldAssessment @relation(fields: [assessmentId], references: [id], onDelete: Cascade)
+
+  @@index([assessmentId, sampleIndex])
+}
+
+model ChatSession {
+  id              String        @id @default(cuid())
+  userId          String
+  title           String
+  selectedFieldId String?
+  imageBase64     String?
+  startedAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  user            User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  selectedField   Field?        @relation(fields: [selectedFieldId], references: [id], onDelete: SetNull)
+  messages        ChatMessage[]
+
+  @@index([userId, updatedAt(sort: Desc)])
+  @@index([selectedFieldId])
+}
+
+model ChatMessage {
+  id                   String      @id @default(cuid())
+  chatSessionId        String
+  role                 MessageRole
+  content              String
+  diseaseDetected      DiseaseLabel?
+  contextStatus        String?
+  imageRejected        Boolean     @default(false)
+  imageQualityIssue    String?
+  fieldSurveyCtaShown  Boolean     @default(false)
+  createdAt            DateTime    @default(now())
+  chatSession          ChatSession @relation(fields: [chatSessionId], references: [id], onDelete: Cascade)
+
+  @@index([chatSessionId, createdAt])
+}

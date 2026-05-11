@@ -7,6 +7,15 @@
   transition: opacity 0.26s ease-out;
 }
 
+/* Dropdowns / popovers inside the glass bar must not be clipped */
+.glass-surface--allow-overflow {
+  overflow: visible;
+}
+
+.glass-surface--allow-overflow .glass-surface__content {
+  overflow: visible;
+}
+
 .glass-surface__filter {
   width: 100%;
   height: 100%;
@@ -88,4 +97,9 @@
 .glass-surface:focus-visible {
   outline: 2px solid #00a71b;
   outline-offset: 2px;
+}
+
+/* Used by auth CTAs: focus stays on button/link; no extra outline on the glass layer */
+.glass-surface--auth.glass-surface:focus-visible {
+  outline: none;
 }

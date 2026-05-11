@@ -43,6 +43,8 @@ export interface GlassSurfaceProps {
   className?: string;
   style?: React.CSSProperties;
   onClick?: () => void;
+  /** When true, disables clipping so children (e.g. dropdowns) can extend outside the bar. */
+  overflowVisible?: boolean;
 }
 
 const GlassSurface: React.FC<GlassSurfaceProps> = ({
@@ -66,7 +68,8 @@ const GlassSurface: React.FC<GlassSurfaceProps> = ({
   mixBlendMode = 'difference',
   className = '',
   style = {},
-  onClick
+  onClick,
+  overflowVisible = false,
 }) => {
   const id = useId();
   const filterId = `glass-filter-${id.replace(/:/g, '-')}`;
@@ -201,7 +204,7 @@ const GlassSurface: React.FC<GlassSurfaceProps> = ({
   return (
     <div
       ref={containerRef}
-      className={`glass-surface ${svgSupported ? 'glass-surface--svg' : 'glass-surface--fallback'} ${className}`}
+      className={`glass-surface ${svgSupported ? 'glass-surface--svg' : 'glass-surface--fallback'} ${overflowVisible ? 'glass-surface--allow-overflow' : ''} ${className}`}
       style={containerStyle}
       onClick={onClick}
     >

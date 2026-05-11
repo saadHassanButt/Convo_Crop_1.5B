@@ -7,6 +7,7 @@ interface TeamMember {
   name: string
   image: string
   linkedin: string
+  imageScale?: number
 }
 
 interface AboutSectionProps {

@@ -1157,6 +1157,11 @@ def maybe_append_sampling_guidance(
     return response, True, new_st, True
 
 
+def question_triggers_sampling_guidance(question: str) -> bool:
+    """Public alias for API layer (multi-field field-choice prompt)."""
+    return _question_triggers_sampling_guidance(question)
+
+
 # ═══════════════════════════════════════════════════════════════
 # Main generation function
 # ═══════════════════════════════════════════════════════════════

@@ -72,6 +72,10 @@ FIELD_SURVEY_CTA_TEXT = (
     "field and I'll be able to give you better guidance."
 )
 
+FIELD_CHOICE_PROMPT_TEXT = (
+    "Please select which field your image or question refers to so guidance can use the right severity record."
+)
+
 # Keywords in the user question that re-show sampling steps even if guidance was already sent once
 SAMPLING_REMIND_KEYWORDS = (
     "remind",
@@ -99,6 +103,12 @@ OFF_TOPIC_QUESTION_RESPONSE = (
 # ─── Server configuration ───
 HOST = os.getenv("HOST", "0.0.0.0")
 PORT = int(os.getenv("PORT", "8000"))
+FRONTEND_ORIGIN = os.getenv("FRONTEND_ORIGIN", "http://localhost:3000")
+DATABASE_URL = os.getenv(
+    "DATABASE_URL",
+    "postgresql+asyncpg://fastvlm_app:fastvlm_app_123@localhost:5432/fastvlm_db",
+)
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").lower() == "true"
 
 # Image processing
 MAX_IMAGE_SIZE = int(os.getenv("MAX_IMAGE_SIZE", "10485760"))  # 10MB in bytes

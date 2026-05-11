@@ -1,5 +1,6 @@
 """Pydantic schemas for API request/response validation."""
-from typing import List, Literal, Optional
+from datetime import datetime
+from typing import Any, List, Literal, Optional
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
@@ -45,6 +46,8 @@ class FieldSample(BaseModel):
 
 # Area units for field size; incidence math keeps values in the user-chosen unit.
 AreaUnit = Literal["m2", "kanal", "marla", "acre", "ha"]
+DiseaseLabel = Literal["blast", "blight", "brownspot", "unknown"]
+FieldSeverityTier = Literal["low", "moderate", "high", "critical"]
 
 
 class FieldSamplingReport(BaseModel):
@@ -98,7 +101,7 @@ class FieldMetricsState(BaseModel):
         default=None,
         description="Most recent total field area converted to hectares",
     )
-    field_severity_tier: Optional[Literal["low", "moderate", "high", "critical"]] = Field(
+    field_severity_tier: Optional[FieldSeverityTier] = Field(
         default=None,
         description="Field severity tier matching VQA training: low/moderate/high/critical",
     )
@@ -149,6 +152,52 @@ class FieldMetricsCalculateResponse(BaseModel):
     )
 
 
+class FieldCreateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=120)
+    location_label: Optional[str] = Field(default=None, max_length=160)
+    area_value: Optional[float] = Field(default=None, gt=0)
+    area_unit: Optional[AreaUnit] = None
+
+    @field_validator("name")
+    @classmethod
+    def strip_name(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name cannot be empty")
+        return value
+
+
+class FieldResponse(BaseModel):
+    id: str
+    name: str
+    location_label: Optional[str] = None
+    area_value: Optional[float] = None
+    area_unit: Optional[AreaUnit] = None
+    created_at: datetime
+    updated_at: datetime
+
+
+class FieldAssessmentResponse(BaseModel):
+    id: str
+    field_id: str
+    detected_disease: Optional[DiseaseLabel] = None
+    average_incidence_pct: float
+    average_severity_pct: Optional[float] = None
+    estimated_infected_area: float
+    estimated_infected_area_unit: AreaUnit
+    total_field_area: float
+    field_severity_tier: Optional[FieldSeverityTier] = None
+    narrative: str
+    raw_metrics_json: Optional[dict[str, Any]] = None
+    raw_metrics_state_json: Optional[dict[str, Any]] = None
+    quadrat_radius_m: Optional[float] = None
+    created_at: datetime
+
+
+class FieldMetricsPersistRequest(FieldSamplingReport):
+    field_id: str = Field(..., min_length=1)
+
+
 class ChatRequest(BaseModel):
     """Request schema for chat endpoint."""
     image: str = Field(..., description="Base64 encoded image string")
@@ -167,6 +216,13 @@ class ChatRequest(BaseModel):
         default=None,
         description="Echo prior state from last response for compaction and guidance flags",
     )
+    chat_session_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+    selected_field_id: Optional[str] = Field(default=None, min_length=1, max_length=64)
+
+
+class FieldChoiceOption(BaseModel):
+    id: str
+    name: str
 
 
 class ChatResponse(BaseModel):
@@ -208,6 +264,81 @@ class ChatResponse(BaseModel):
         default=None,
         description="Short line to render with the field survey button when field_survey_cta is True",
     )
+    chat_session_id: Optional[str] = None
+    selected_field_id: Optional[str] = None
+    field_choice_prompt: bool = Field(
+        default=False,
+        description="When True, client should show field dropdown after this assistant turn",
+    )
+    field_choice_options: Optional[list[FieldChoiceOption]] = Field(
+        default=None,
+        description="Fields that have a stored severity assessment",
+    )
+    field_choice_prompt_text: Optional[str] = Field(
+        default=None,
+        description="Line shown above the field dropdown when field_choice_prompt is True",
+    )
+
+
+class AuthSignupRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=320)
+    password: str = Field(..., min_length=6, max_length=128)
+    full_name: Optional[str] = Field(default=None, max_length=120)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        value = value.strip().lower()
+        if "@" not in value:
+            raise ValueError("invalid email")
+        return value
+
+
+class AuthLoginRequest(BaseModel):
+    email: str = Field(..., min_length=4, max_length=320)
+    password: str = Field(..., min_length=1, max_length=128)
+
+    @field_validator("email")
+    @classmethod
+    def normalize_email(cls, value: str) -> str:
+        return value.strip().lower()
+
+
+class UserResponse(BaseModel):
+    id: str
+    email: str
+    full_name: Optional[str] = None
+    created_at: datetime
+
+
+class AuthResponse(BaseModel):
+    user: UserResponse
+
+
+class ChatSessionItem(BaseModel):
+    id: str
+    title: str
+    selected_field_id: Optional[str] = None
+    image_base64: Optional[str] = None
+    started_at: datetime
+    updated_at: datetime
+
+
+class ChatMessageItem(BaseModel):
+    id: str
+    role: Literal["user", "assistant"]
+    content: str
+    disease_detected: Optional[str] = None
+    context_status: Optional[str] = None
+    image_rejected: bool = False
+    image_quality_issue: Optional[str] = None
+    field_survey_cta_shown: bool = False
+    created_at: datetime
+
+
+class ChatSessionDetailResponse(BaseModel):
+    session: ChatSessionItem
+    messages: List[ChatMessageItem]
 
 
 class HealthResponse(BaseModel):

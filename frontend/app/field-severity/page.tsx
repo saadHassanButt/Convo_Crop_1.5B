@@ -6,10 +6,15 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import GlassSurface from '@/components/GlassSurface'
 import {
   AreaUnit,
+  Field,
+  FieldAssessment,
   FieldMetricsResult,
   FieldMetricsState,
   calculateFieldMetrics,
-  fieldMetricsStorageKey,
+  createField,
+  getFieldAssessments,
+  getFields,
+  getMe,
 } from '@/lib/api'
 import { CONVOCROP_LOGO_SRC } from '@/lib/assets'
 
@@ -42,7 +47,12 @@ function NarrativeBlock({ text }: { text: string }) {
 function FieldSeverityContent() {
   const router = useRouter()
   const searchParams = useSearchParams()
-  const sessionId = searchParams.get('sessionId')
+  const [ready, setReady] = useState(false)
+  const [fields, setFields] = useState<Field[]>([])
+  const [selectedFieldId, setSelectedFieldId] = useState<string>('')
+  const [newFieldName, setNewFieldName] = useState('')
+  const [newFieldLocation, setNewFieldLocation] = useState('')
+  const [fieldAssessments, setFieldAssessments] = useState<FieldAssessment[]>([])
 
   const [totalFieldArea, setTotalFieldArea] = useState('')
   const [areaUnit, setAreaUnit] = useState<AreaUnit>('m2')
@@ -53,6 +63,46 @@ function FieldSeverityContent() {
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<FieldMetricsResult | null>(null)
   const [metricsState, setMetricsState] = useState<FieldMetricsState | null>(null)
+
+  useEffect(() => {
+    async function boot() {
+      try {
+        await getMe()
+        const list = await getFields()
+        setFields(list)
+        setReady(true)
+      } catch {
+        router.replace('/login')
+      }
+    }
+    boot()
+  }, [router])
+
+  useEffect(() => {
+    if (!ready || fields.length === 0) return
+    const q = searchParams.get('fieldId')
+    if (q && fields.some((f) => f.id === q)) {
+      setSelectedFieldId(q)
+      return
+    }
+    setSelectedFieldId(fields[0].id)
+  }, [ready, fields, searchParams])
+
+  useEffect(() => {
+    async function loadAssessments() {
+      if (!selectedFieldId) {
+        setFieldAssessments([])
+        return
+      }
+      try {
+        const rows = await getFieldAssessments(selectedFieldId)
+        setFieldAssessments(rows)
+      } catch {
+        setFieldAssessments([])
+      }
+    }
+    loadAssessments()
+  }, [selectedFieldId])
 
   const rowKeys = useMemo(() => {
     const keys: RowKey[] = []
@@ -87,6 +137,10 @@ function FieldSeverityContent() {
 
   async function handleCalculate() {
     setError(null)
+    if (!selectedFieldId) {
+      setError('Create and select a field first.')
+      return
+    }
     const area = parseFloat(totalFieldArea)
     if (!Number.isFinite(area) || area <= 0) {
       setError('Enter a valid total field area greater than zero.')
@@ -133,12 +187,15 @@ function FieldSeverityContent() {
     setLoading(true)
     try {
       const res = await calculateFieldMetrics({
+        field_id: selectedFieldId,
         total_field_area: area,
         area_unit: areaUnit,
         samples,
       })
       setResult(res.field_metrics)
       setMetricsState(res.field_metrics_state)
+      const rows = await getFieldAssessments(selectedFieldId)
+      setFieldAssessments(rows)
     } catch (e: unknown) {
       const msg =
         e && typeof e === 'object' && 'response' in e
@@ -153,17 +210,34 @@ function FieldSeverityContent() {
   }
 
   function continueInChat() {
-    if (!metricsState) return
-    if (sessionId) {
-      try {
-        sessionStorage.setItem(fieldMetricsStorageKey(sessionId), JSON.stringify(metricsState))
-      } catch {
-        /* ignore quota */
-      }
-      router.push(`/chat?sessionId=${encodeURIComponent(sessionId)}&fieldMetrics=1`)
-      return
-    }
     router.push('/chat')
+  }
+
+  async function handleCreateField() {
+    if (!newFieldName.trim()) return
+    try {
+      const created = await createField({
+        name: newFieldName.trim(),
+        location_label: newFieldLocation.trim() || undefined,
+      })
+      const list = await getFields()
+      setFields(list)
+      setSelectedFieldId(created.id)
+      router.replace(`/field-severity?fieldId=${encodeURIComponent(created.id)}`)
+      setNewFieldName('')
+      setNewFieldLocation('')
+      setError(null)
+    } catch (e: unknown) {
+      const msg =
+        e && typeof e === 'object' && 'response' in e
+          ? (e as { response?: { data?: { detail?: string } } }).response?.data?.detail
+          : null
+      setError(typeof msg === 'string' ? msg : 'Unable to create field.')
+    }
+  }
+
+  if (!ready) {
+    return <FieldSeverityFallback />
   }
 
   return (
@@ -175,7 +249,7 @@ function FieldSeverityContent() {
       >
         <button
           type="button"
-          onClick={() => router.push('/')}
+          onClick={() => router.push('/home')}
           className="flex items-center gap-2 text-sm text-[#252525]/70 hover:text-[#252525]"
         >
           <svg className="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -184,7 +258,7 @@ function FieldSeverityContent() {
           Home
         </button>
         <div className="relative h-8 w-28">
-          <Image src={CONVOCROP_LOGO_SRC} alt="Convo Crop" fill className="object-contain" priority />
+          <Image src={CONVOCROP_LOGO_SRC} alt="Convo Crop" fill sizes="112px" className="object-contain" priority />
         </div>
         <div className="w-16" aria-hidden />
       </header>
@@ -192,8 +266,46 @@ function FieldSeverityContent() {
       <main className="relative z-10 flex-1 w-full max-w-3xl mx-auto px-4 py-6 md:py-10 pb-24">
         <h1 className="text-2xl md:text-3xl font-bold text-[#252525] mb-2">Field disease severity</h1>
         <p className="text-sm text-[#252525]/65 mb-6">
-          Enter your quadrat counts below. Results sync with your chat when you continue.
+          Add fields, calculate severity per field, and use that context in chat.
         </p>
+
+        <section className="rounded-2xl border border-white/50 bg-white/25 p-4 md:p-6 mb-6 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.45),0_8px_32px_rgba(37,37,37,0.06)]" style={{ backdropFilter: 'blur(20px)' }}>
+          <h2 className="text-sm font-semibold text-[#252525] uppercase tracking-wide mb-3">Fields</h2>
+          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+            <div className="min-w-0">
+              <p className="text-xs font-semibold uppercase tracking-wide text-[#252525]/60 mb-1">Current field</p>
+              <p className="text-lg font-semibold text-[#252525] truncate">
+                {selectedFieldId ? fields.find((f) => f.id === selectedFieldId)?.name ?? 'Field' : 'Add a field below'}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="shrink-0 rounded-xl border border-[#252525]/20 px-3 py-2.5 text-sm text-[#252525]"
+              onClick={() => router.push('/chat')}
+            >
+              Back to Chat
+            </button>
+          </div>
+          <div className="mt-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <input
+              type="text"
+              placeholder="Add new field name"
+              value={newFieldName}
+              onChange={(e) => setNewFieldName(e.target.value)}
+              className="rounded-xl border border-white/55 bg-white/35 px-3 py-2.5 text-sm text-[#252525]"
+            />
+            <input
+              type="text"
+              placeholder="Location label (optional)"
+              value={newFieldLocation}
+              onChange={(e) => setNewFieldLocation(e.target.value)}
+              className="rounded-xl border border-white/55 bg-white/35 px-3 py-2.5 text-sm text-[#252525]"
+            />
+            <button type="button" onClick={handleCreateField} className="rounded-xl bg-[#00a71b] text-white text-sm font-semibold px-3 py-2.5">
+              Add new field
+            </button>
+          </div>
+        </section>
 
         <section
           className="rounded-2xl border border-white/50 bg-white/25 p-4 md:p-6 mb-6 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.45),0_8px_32px_rgba(37,37,37,0.06)]"
@@ -377,14 +489,29 @@ function FieldSeverityContent() {
                 <GlassSurface width="100%" height={48} borderRadius={14} onClick={continueInChat} className="cursor-pointer">
                   <span className="text-[#252525] font-semibold text-sm">Continue in chat</span>
                 </GlassSurface>
-                {!sessionId && (
-                  <p className="text-xs text-[#252525]/50 mt-2 text-center">
-                    Open this tool from chat to attach results to your conversation automatically.
-                  </p>
-                )}
               </div>
             </section>
           )}
+
+          <section className="rounded-2xl border border-white/50 bg-white/25 p-4 md:p-6 mt-6 shadow-[inset_0_1px_0_0_rgba(255,255,255,0.45),0_8px_32px_rgba(37,37,37,0.06)]" style={{ backdropFilter: 'blur(20px)' }}>
+            <h2 className="text-sm font-semibold text-[#252525] uppercase tracking-wide mb-3">Assessment history</h2>
+            {fieldAssessments.length === 0 ? (
+              <p className="text-sm text-[#252525]/60">No assessments recorded for this field yet.</p>
+            ) : (
+              <div className="space-y-2">
+                {fieldAssessments.map((item) => (
+                  <div key={item.id} className="rounded-xl border border-[#252525]/10 bg-white/50 px-3 py-2">
+                    <p className="text-sm font-semibold text-[#252525]">
+                      Incidence: {item.average_incidence_pct.toFixed(1)}% | Severity tier: {item.field_severity_tier ?? 'n/a'}
+                    </p>
+                    <p className="text-xs text-[#252525]/60">
+                      {new Date(item.created_at).toLocaleString()} | Estimated area {item.estimated_infected_area.toFixed(2)} {item.estimated_infected_area_unit}
+                    </p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
         </section>
       </main>
     </div>
