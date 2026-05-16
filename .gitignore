@@ -4,8 +4,12 @@ backend/__pycache__/
 *.pyc
 
 # Model checkpoints
-backend/models/checkpoints/
-backend/models/
+backend/model/
+backend/model/checkpoints/
+
+*.safetensors
+*.pt
+*.pth
 
 # Node
 frontend/node_modules/
